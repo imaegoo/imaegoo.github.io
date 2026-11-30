@@ -1,0 +1,486 @@
+<!doctype html><html lang="zh-CN" data-appearance-mode="light"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><script src="/js/appearance.js"></script><meta><title>把已安装的 Ubuntu 迁移到 Btrfs 子卷布局 - 虹墨空间站</title><link rel="manifest" href="/manifest.json"><meta name="application-name" content="虹墨空间站"><meta name="msapplication-TileImage" content="/favicon.ico"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="虹墨空间站"><meta name="apple-mobile-web-app-status-bar-style" content="default"><meta name="description" content="AI 生成 本文内容由 AI 生成，并已人工验证可信。 用 openSUSE 或 Fedora 的人可能没这个烦恼：它们安装时就能直接把系统装进 Btrfs 子卷，snapper 开箱即用，系统更新前后各来一个快照，出问题一个命令回滚。而 Ubuntu 不行。 Ubuntu 的安装程序（不管是桌面版的 Ubiquity 还是服务器版的 Subiquity）虽然支持把根分区格式化成 Btrfs，但只"><meta property="og:type" content="article"><meta property="og:title" content="把已安装的 Ubuntu 迁移到 Btrfs 子卷布局"><meta property="og:url" content="https://www.imaegoo.com/2026/ubuntu-btrfs-subvolume-migration/"><meta property="og:site_name" content="虹墨空间站"><meta property="og:description" content="AI 生成 本文内容由 AI 生成，并已人工验证可信。 用 openSUSE 或 Fedora 的人可能没这个烦恼：它们安装时就能直接把系统装进 Btrfs 子卷，snapper 开箱即用，系统更新前后各来一个快照，出问题一个命令回滚。而 Ubuntu 不行。 Ubuntu 的安装程序（不管是桌面版的 Ubiquity 还是服务器版的 Subiquity）虽然支持把根分区格式化成 Btrfs，但只"><meta property="og:locale" content="zh_CN"><meta property="og:image" content="https://www.imaegoo.com/images/og_image.png"><meta property="article:published_time" content="2026-11-30T14:00:00.000Z"><meta property="article:modified_time" content="2026-11-30T14:00:00.000Z"><meta property="article:author" content="iMaeGoo"><meta property="article:tag" content="ubuntu"><meta property="article:tag" content="btrfs"><meta property="twitter:card" content="summary"><meta property="twitter:image:src" content="https://www.imaegoo.com/images/og_image.png"><script type="application/ld+json">{"@context":"https://schema.org","@type":"BlogPosting","mainEntityOfPage":{"@type":"WebPage","@id":"https://www.imaegoo.com/2026/ubuntu-btrfs-subvolume-migration/"},"headline":"把已安装的 Ubuntu 迁移到 Btrfs 子卷布局","image":["https://www.imaegoo.com/images/og_image.png"],"datePublished":"2026-11-30T14:00:00.000Z","dateModified":"2026-11-30T14:00:00.000Z","author":{"@type":"Person","name":"iMaeGoo"},"publisher":{"@type":"Organization","name":"虹墨空间站","logo":{"@type":"ImageObject","url":{"light":"/images/logo.png","dark":"/images/logo-dark.png"}}},"description":"AI 生成 本文内容由 AI 生成，并已人工验证可信。 用 openSUSE 或 Fedora 的人可能没这个烦恼：它们安装时就能直接把系统装进 Btrfs 子卷，snapper 开箱即用，系统更新前后各来一个快照，出问题一个命令回滚。而 Ubuntu 不行。 Ubuntu 的安装程序（不管是桌面版的 Ubiquity 还是服务器版的 Subiquity）虽然支持把根分区格式化成 Btrfs，但只"}</script><link rel="canonical" href="https://www.imaegoo.com/2026/ubuntu-btrfs-subvolume-migration/"><link rel="alternate" href="/atom.xml" title="虹墨空间站" type="application/atom+xml"><link rel="icon" href="/favicon.ico"><link rel="stylesheet" href="/css/font/fontawesome/css/all.min.css"><link rel="stylesheet" href="/css/github-calendar.css"><link data-pjax rel="stylesheet" href="/js/imaegoo/highlight.js/11.11.1/styles/vs.css"><script>window.IcarusAppearance.sync()</script><link data-variant rel="stylesheet" href="/css/font/font.css"><link data-variant rel="stylesheet" href="/css/default.css"><script src="https://vercount.one/js" defer="defer"></script><link rel="stylesheet" href="/js/imaegoo/lightgallery/3.0.0/css/lightgallery-bundle.min.css" data-pjax><link rel="stylesheet" href="/js/imaegoo/justified-gallery/4.0.2/dist/assets/justified-gallery.css" data-pjax><script src="https://www.googletagmanager.com/gtag/js?id=G-RCCCLYKRH5" async></script><script>function gtag(){dataLayer.push(arguments)}window.dataLayer=window.dataLayer||[],gtag("js",new Date),gtag("config","G-RCCCLYKRH5")</script><link rel="stylesheet" href="/js/imaegoo/cookieconsent/3.1.1/build/cookieconsent.min.css"><script>
+  (function () {
+      function switchTab() {
+          if (!location.hash) {
+            return;
+          }
+
+          let hash = location.hash.substring(1);
+          try {
+            // Non-ASCII IDs are percent-encoded in the URL
+            hash = decodeURIComponent(hash);
+          } catch (e) {}
+          const id = '#' + CSS.escape(hash);
+          const $tabMenu = document.querySelector(`.tabs a[href="${id}"]`);
+          if (!$tabMenu) {
+            return;
+          }
+
+          const $tabMenuContainer = $tabMenu.parentElement.parentElement;
+          Array.from($tabMenuContainer.children).forEach($menu => $menu.classList.remove('is-active'));
+          Array.from($tabMenuContainer.querySelectorAll('a'))
+              .map($menu => document.getElementById($menu.getAttribute("href").substring(1)))
+              .forEach($content => $content.classList.add('is-hidden'));
+
+          if ($tabMenu) {
+              $tabMenu.parentElement.classList.add('is-active');
+          }
+          const $activeTab = document.querySelector(id);
+          if ($activeTab) {
+              $activeTab.classList.remove('is-hidden');
+          }
+      }
+      // The script is in <head>, so wait for the tabs to switch to the tab in the URL
+      if (document.readyState === 'loading') {
+          document.addEventListener('DOMContentLoaded', switchTab);
+      } else {
+          switchTab();
+      }
+      window.addEventListener('hashchange', switchTab, false);
+  })();
+  </script><meta name="generator" content="Hexo 8.1.2"></head><body class="is-3-column"><script type="text/javascript" src="/js/imaegoo/night.js"></script><canvas id="universe"></canvas><div id="browser-notice" data-pjax></div><nav class="navbar navbar-main"><div class="container navbar-container"><div class="navbar-brand justify-content-center"><a class="navbar-item navbar-logo" href="/"><img class="logo-img" src="/images/logo.png" alt="虹墨空间站" height="28"><img class="logo-img-dark" src="/images/logo-dark.png" alt="虹墨空间站" height="28"></a></div><div class="navbar-menu"><button class="navbar-item navbar-toggle" type="button" title="菜单" aria-label="菜单" aria-expanded="false" aria-controls="navbar-main-menu"><i class="fas fa-bars" aria-hidden="true"></i></button><div class="navbar-start" id="navbar-main-menu"><a class="navbar-item" href="/">首页</a><a class="navbar-item" href="/archives/">时间轴</a><a class="navbar-item" href="/categories/">分类</a><a class="navbar-item" href="/tags/">标签</a><a class="navbar-item" href="/messages/">留言板</a><a class="navbar-item" href="/friends/">友情链接</a><a class="navbar-item" href="/moments/">友链朋友圈</a><a class="navbar-item" href="/about/">关于</a></div><div class="navbar-end"><a class="navbar-item is-hidden-tablet catalogue" title="目录" href="javascript:;"><i class="fas fa-list-ul"></i><span>  目录</span></a><a class="navbar-item night" id="night-nav" title="Night Mode" href="javascript:;"><i class="fas fa-moon" id="night-icon"></i></a><a class="navbar-item search" title="搜索" href="javascript:;"><i class="fas fa-search"></i></a></div></div></div></nav><section class="section"><div class="container"><div class="columns"><div class="column order-2 column-main is-8-tablet is-8-desktop is-6-widescreen"><div class="card"><article class="card-content article" role="article"><div class="article-meta is-size-7 is-uppercase level is-mobile"><div class="level-left"><span class="level-item"><time datetime="2026-11-30T14:00:00.000Z" title="2026-11-30 22:00:00">2026-11-30</time>发表</span><span class="level-item"><a class="link-muted" href="/categories/tech/">Tech</a><span> / </span><a class="link-muted" href="/categories/tech/linux/">Linux</a></span><span class="level-item">26 分钟读完 (大约3947个字)</span><span class="level-item leancloud_visitors" id="/2026/ubuntu-btrfs-subvolume-migration/" data-flag-title="把已安装的 Ubuntu 迁移到 Btrfs 子卷布局"><i class="far fa-eye"></i>&nbsp;&nbsp;<span id="twikoo_visitors"><i class="fa fa-spinner fa-spin"></i></span>次访问</span></div></div><h1 class="title is-3 is-size-4-mobile">把已安装的 Ubuntu 迁移到 Btrfs 子卷布局</h1><div class="content"><article class="message is-info"><div class="message-header"><p>AI 生成</p></div><div class="message-body"><p>本文内容由 AI 生成，并已人工验证可信。</p></div></article><p>用 openSUSE 或 Fedora 的人可能没这个烦恼：它们安装时就能直接把系统装进 Btrfs 子卷，<code>snapper</code> 开箱即用，系统更新前后各来一个快照，出问题一个命令回滚。而 Ubuntu 不行。</p><p>Ubuntu 的安装程序（不管是桌面版的 Ubiquity 还是服务器版的 Subiquity）虽然支持把根分区格式化成 Btrfs，但<strong>只会把整个系统平铺在顶层子卷里</strong>，不会创建 <code>@</code>&#x2F;<code>@home</code> 这样的子卷结构。结果就是：系统能装、Btrfs 也能用，但你没法像 openSUSE 那样干净地创建和还原系统快照。</p><p>原因在于快照的最小单位是<strong>子卷</strong>，不是目录。所有文件都在顶层子卷（<code>subvolid=5</code>）里，就没法单独给「系统本体」做快照——<code>/var/log</code>、<code>/tmp</code>、各种缓存会被一起卷进去，快照迅速膨胀，回滚时日志和缓存也会被倒回几天前。</p><p>所以这篇文章要解决的问题是：<strong>已经装好的 Ubuntu，怎么迁移到 Btrfs 子卷布局</strong>。</p><span id="more"></span><h2 id="先看你的起点"><a href="#先看你的起点" class="headerlink" title="先看你的起点"></a>先看你的起点</h2><p>迁移的主线只有一条，但起点有两种，唯一的分歧在最开头：</p><figure class="highlight plaintext"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br></pre></td><td class="code"><pre><span class="line">起点 1：根分区是 ext4      ext4 ──[btrfs-convert]──┐</span><br><span class="line">                                                    ├──► Btrfs 顶层卷 ──► @ @home @log @cache</span><br><span class="line">起点 2：根分区已是 Btrfs    Btrfs 顶层卷 ────────────┘</span><br></pre></td></tr></table></figure><p><strong>如果你的 Ubuntu 已经装在 Btrfs 分区上，可以跳过第 1 节，直接从第 2 节开始。</strong></p><p>不管你从哪个起点来，完成后的目标布局都一样：</p><table><thead><tr><th>子卷</th><th>挂载点</th><th>作用</th></tr></thead><tbody><tr><td><code>@</code></td><td><code>/</code></td><td>系统本体</td></tr><tr><td><code>@home</code></td><td><code>/home</code></td><td>家目录，可单独策略</td></tr><tr><td><code>@log</code></td><td><code>/var/log</code></td><td>日志，不进快照</td></tr><tr><td><code>@cache</code></td><td><code>/var/cache</code></td><td>缓存，不进快照</td></tr></tbody></table><p>Timeshift 的 BTRFS 模式认的就是这套名字。<code>@log</code> 和 <code>@cache</code> 它压根不会快照，这正是我们要的。</p><p>这里有个共同前提：<strong>所有操作都要在 LiveCD 里做</strong>，运行中的系统不能动自己的根分区。</p><h2 id="第-1-节：如果根分区还是-ext4，先转成-Btrfs"><a href="#第-1-节：如果根分区还是-ext4，先转成-Btrfs" class="headerlink" title="第 1 节：如果根分区还是 ext4，先转成 Btrfs"></a>第 1 节：如果根分区还是 ext4，先转成 Btrfs</h2><p><strong>如果你的 Ubuntu 已经装在 Btrfs 上，直接跳到第 2 节。</strong></p><p>这一节做的事很简单：把 ext4 原地转成 Btrfs。它<strong>不会</strong>创建子卷，转完文件仍在顶层，所以第 2 节一样要走。</p><h3 id="准备"><a href="#准备" class="headerlink" title="准备"></a>准备</h3><p>必须在 LiveCD 里做，运行中的系统不能原地转换。进 LiveCD 后先装工具：</p><figure class="highlight bash"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br></pre></td><td class="code"><pre><span class="line"><span class="built_in">sudo</span> apt update</span><br><span class="line"><span class="built_in">sudo</span> apt install -y btrfs-progs e2fsprogs</span><br></pre></td></tr></table></figure><p>确认要转换哪个分区。<strong>这里第一个坑就来了</strong>：设备名不可靠。</p><figure class="highlight bash"><table><tr><td class="gutter"><pre><span class="line">1</span><br></pre></td><td class="code"><pre><span class="line">lsblk -o NAME,SIZE,FSTYPE,PARTTYPENAME,MOUNTPOINTS</span><br></pre></td></tr></table></figure><p>我这台机器两块 NVMe，某次固件启动顺序变化后，<code>nvme0n1</code> 和 <code>nvme1n1</code> 直接对调了。如果你按设备名去操作，很可能转错盘。<strong>只信 UUID</strong>：</p><figure class="highlight bash"><table><tr><td class="gutter"><pre><span class="line">1</span><br></pre></td><td class="code"><pre><span class="line"><span class="built_in">sudo</span> blkid | grep ext4</span><br></pre></td></tr></table></figure><h3 id="转换"><a href="#转换" class="headerlink" title="转换"></a>转换</h3><p>目标分区未挂载的前提下：</p><figure class="highlight bash"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br></pre></td><td class="code"><pre><span class="line"><span class="comment"># 一致性检查</span></span><br><span class="line"><span class="built_in">sudo</span> e2fsck -f -y /dev/nvme0n1p2</span><br><span class="line"></span><br><span class="line"><span class="comment"># 原地转换</span></span><br><span class="line"><span class="built_in">sudo</span> btrfs-convert /dev/nvme0n1p2</span><br></pre></td></tr></table></figure><p>转换很快，因为不复制数据。完成后原 ext4 会以镜像形式保存在子卷 <code>ext2_saved/image</code> 里，这是<strong>回滚的唯一依据</strong>，先别删。</p><h3 id="验证"><a href="#验证" class="headerlink" title="验证"></a>验证</h3><figure class="highlight bash"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br></pre></td><td class="code"><pre><span class="line"><span class="built_in">sudo</span> mount -o ro,recovery /dev/nvme0n1p2 /mnt</span><br><span class="line"><span class="built_in">sudo</span> btrfs subvolume list /mnt</span><br><span class="line"><span class="built_in">sudo</span> umount /mnt</span><br></pre></td></tr></table></figure><p>应该能看到 <code>ext2_saved</code>。再确认关键目录都还在：</p><figure class="highlight bash"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br></pre></td><td class="code"><pre><span class="line"><span class="built_in">sudo</span> mount -o ro /dev/nvme0n1p2 /mnt</span><br><span class="line"><span class="built_in">ls</span> /mnt/bin /mnt/etc /mnt/usr /mnt/var</span><br><span class="line"><span class="built_in">sudo</span> umount /mnt</span><br></pre></td></tr></table></figure><h3 id="第-1-节到此结束"><a href="#第-1-节到此结束" class="headerlink" title="第 1 节到此结束"></a>第 1 节到此结束</h3><p><code>btrfs-convert</code> 只完成「文件系统类型」的转换，<strong>不创建子卷</strong>，文件仍在顶层卷。接下来统一走第 2 节。</p><p>有一点提前说明，第 2 节会用到：<code>btrfs-convert</code> 会把原 ext4 存成子卷 <code>ext2_saved</code>，这是<strong>回滚到 ext4 的唯一依据</strong>，整个过程中都不能删。</p><h2 id="第-2-节：重排为子卷布局"><a href="#第-2-节：重排为子卷布局" class="headerlink" title="第 2 节：重排为子卷布局"></a>第 2 节：重排为子卷布局</h2><p>不管你是刚做完第 1 节，还是本来就在 Btrfs 上，现在盘上的状态是一样的：<strong>所有文件都在顶层子卷（id&#x3D;5）里</strong>。这一步把它们整理成 <code>@</code> &#x2F; <code>@home</code> &#x2F; <code>@log</code> &#x2F; <code>@cache</code>。</p><h3 id="挂载顶层并确认"><a href="#挂载顶层并确认" class="headerlink" title="挂载顶层并确认"></a>挂载顶层并确认</h3><figure class="highlight bash"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br></pre></td><td class="code"><pre><span class="line"><span class="built_in">sudo</span> <span class="built_in">mkdir</span> -p /mnt</span><br><span class="line"><span class="built_in">sudo</span> mount -o subvolid=5 /dev/nvme0n1p6 /mnt    <span class="comment"># 挂顶层</span></span><br><span class="line"></span><br><span class="line"><span class="comment"># 确认真的是顶层</span></span><br><span class="line"><span class="built_in">sudo</span> btrfs inspect-internal rootid /mnt          <span class="comment"># 应输出 5</span></span><br></pre></td></tr></table></figure><h3 id="生成-：直接快照顶层"><a href="#生成-：直接快照顶层" class="headerlink" title="生成 @：直接快照顶层"></a>生成 @：直接快照顶层</h3><p>最省事的做法是<strong>对顶层卷做快照</strong>。快照是纯元数据操作，O(1)，不复制任何数据：</p><figure class="highlight bash"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br></pre></td><td class="code"><pre><span class="line"><span class="built_in">cd</span> /mnt</span><br><span class="line"><span class="built_in">sudo</span> btrfs subvolume snapshot . @</span><br></pre></td></tr></table></figure><p>顶层卷<strong>可以</strong>被快照（很多人以为不行）。内核里 <code>is_fstree()</code> 对 <code>BTRFS_FS_TREE_OBJECTID</code> 返回真，所以顶层带着 <code>BTRFS_ROOT_SHAREABLE</code> 标志，<code>create_snapshot()</code> 不会拒绝它。</p><blockquote><p><strong>快照不递归</strong>：嵌套子卷在快照里只会留下一个同名空目录（inode&#x3D;2 的「桩」）。所以顶层若已有 <code>ext2_saved</code>，<code>@</code> 里会出现一个空壳。确认后删掉即可，真正的镜像仍在顶层原处：</p></blockquote><figure class="highlight bash"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br></pre></td><td class="code"><pre><span class="line"><span class="comment"># 子卷根 inode 是 256，快照留下的空桩是 2</span></span><br><span class="line"><span class="built_in">sudo</span> <span class="built_in">stat</span> -c %i /mnt/@/ext2_saved 2&gt;/dev/null   <span class="comment"># 输出 2 = 空桩，可删</span></span><br><span class="line"><span class="built_in">sudo</span> <span class="built_in">rm</span> -rf --one-file-system /mnt/@/ext2_saved</span><br></pre></td></tr></table></figure><p>如果 <code>stat</code> 输出的是 <code>256</code> 而不是 <code>2</code>，说明那是真实子卷，<strong>不能删</strong>。</p><h3 id="生成其余子卷并迁移内容"><a href="#生成其余子卷并迁移内容" class="headerlink" title="生成其余子卷并迁移内容"></a>生成其余子卷并迁移内容</h3><figure class="highlight bash"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br></pre></td><td class="code"><pre><span class="line"><span class="built_in">sudo</span> btrfs subvolume create /mnt/@home</span><br><span class="line"><span class="built_in">sudo</span> btrfs subvolume create /mnt/@<span class="built_in">log</span></span><br><span class="line"><span class="built_in">sudo</span> btrfs subvolume create /mnt/@cache</span><br><span class="line"></span><br><span class="line"><span class="comment"># home：从顶层原件复制（此时 @ 里也有一份，以顶层为准即可）</span></span><br><span class="line"><span class="built_in">sudo</span> <span class="built_in">cp</span> -a --reflink=auto /mnt/home/. /mnt/@home/</span><br><span class="line"></span><br><span class="line"><span class="comment"># @ 里的 /home 清空成纯挂载点</span></span><br><span class="line"><span class="built_in">sudo</span> <span class="built_in">rm</span> -rf --one-file-system /mnt/@/home</span><br><span class="line"><span class="built_in">sudo</span> <span class="built_in">mkdir</span> -p /mnt/@/home</span><br></pre></td></tr></table></figure><p><code>/var/log</code> 和 <code>/var/cache</code> 同理，但<strong>必须保留原目录的属主与权限</strong>，否则日志服务起不来：</p><figure class="highlight bash"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br></pre></td><td class="code"><pre><span class="line"><span class="keyword">for</span> pair <span class="keyword">in</span> <span class="string">&quot;/var/log:@log&quot;</span> <span class="string">&quot;/var/cache:@cache&quot;</span>; <span class="keyword">do</span></span><br><span class="line">  src=<span class="variable">$&#123;pair%%:*&#125;</span>; sub=<span class="variable">$&#123;pair##*:&#125;</span></span><br><span class="line">  <span class="built_in">read</span> -r u g m &lt;&lt;&lt; <span class="string">&quot;<span class="subst">$(stat -c &#x27;%u %g %a&#x27; <span class="string">&quot;/mnt<span class="variable">$src</span>&quot;</span>)</span>&quot;</span></span><br><span class="line"></span><br><span class="line">  <span class="built_in">sudo</span> <span class="built_in">cp</span> -a --reflink=auto <span class="string">&quot;/mnt<span class="variable">$src</span>/.&quot;</span> <span class="string">&quot;/mnt/<span class="variable">$sub</span>/&quot;</span></span><br><span class="line">  <span class="built_in">sudo</span> <span class="built_in">rm</span> -rf --one-file-system <span class="string">&quot;/mnt/@<span class="variable">$src</span>&quot;</span></span><br><span class="line">  <span class="built_in">sudo</span> <span class="built_in">mkdir</span> -p <span class="string">&quot;/mnt/@<span class="variable">$src</span>&quot;</span></span><br><span class="line">  <span class="built_in">sudo</span> <span class="built_in">chown</span> <span class="string">&quot;<span class="variable">$u</span>:<span class="variable">$g</span>&quot;</span> <span class="string">&quot;/mnt/@<span class="variable">$src</span>&quot;</span></span><br><span class="line">  <span class="built_in">sudo</span> <span class="built_in">chmod</span> <span class="string">&quot;<span class="variable">$m</span>&quot;</span> <span class="string">&quot;/mnt/@<span class="variable">$src</span>&quot;</span></span><br><span class="line"><span class="keyword">done</span></span><br></pre></td></tr></table></figure><p><code>--reflink=auto</code> 让副本与原件共享数据块，不额外占空间。<code>/var/log</code> 通常属于 <code>syslog</code> 组、权限 <code>750</code>。</p><blockquote><p>如果因为某些原因 <code>snapshot . @</code> 用不了（老内核、只读挂载等），可以退回 <code>cp</code> 方式：<code>btrfs subvolume create /mnt/@</code> 然后 <code>cp -a --reflink=auto</code> 把顶层内容复制进去。效果相同，只是要复制索引节点，慢一些。</p></blockquote><h3 id="校验再删原件"><a href="#校验再删原件" class="headerlink" title="校验再删原件"></a>校验再删原件</h3><p><strong>复制完一定要校验，确认无误再删顶层原件。</strong> 用条目数加路径指纹比对：</p><figure class="highlight bash"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br></pre></td><td class="code"><pre><span class="line"><span class="function"><span class="title">cnt</span></span>() &#123; find <span class="string">&quot;<span class="variable">$1</span>&quot;</span> -xdev -print0 | <span class="built_in">tr</span> -<span class="built_in">cd</span> <span class="string">&#x27;\0&#x27;</span> | <span class="built_in">wc</span> -c; &#125;</span><br><span class="line"><span class="function"><span class="title">sig</span></span>() &#123; find <span class="string">&quot;<span class="variable">$1</span>&quot;</span> -xdev -<span class="built_in">printf</span> <span class="string">&#x27;%y %s %P\0&#x27;</span> | LC_ALL=C <span class="built_in">sort</span> -z | <span class="built_in">md5sum</span>; &#125;</span><br><span class="line"></span><br><span class="line">cnt /mnt/usr;     cnt /mnt/@/usr</span><br><span class="line">sig /mnt/etc;     sig /mnt/@/etc</span><br></pre></td></tr></table></figure><p>两边完全一致才继续。我这次校验结果：<code>usr</code> 202489 项、<code>home</code> 134977 项，全部一致。</p><p>确认后删除顶层原件：</p><figure class="highlight bash"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br><span class="line">15</span><br><span class="line">16</span><br></pre></td><td class="code"><pre><span class="line"><span class="built_in">cd</span> /mnt</span><br><span class="line"></span><br><span class="line"><span class="comment"># 先看一眼要删什么，确认没有 @ 系列子卷混在里面</span></span><br><span class="line"><span class="built_in">ls</span> -A</span><br><span class="line"></span><br><span class="line"><span class="comment"># 再删。注意排除 @ 系列子卷、回滚镜像 *_saved、lost+found</span></span><br><span class="line"><span class="keyword">for</span> e <span class="keyword">in</span> *; <span class="keyword">do</span></span><br><span class="line">  <span class="keyword">case</span> <span class="string">&quot;<span class="variable">$e</span>&quot;</span> <span class="keyword">in</span> @*|*_saved|lost+found) <span class="built_in">continue</span> ;; <span class="keyword">esac</span></span><br><span class="line">  <span class="built_in">sudo</span> <span class="built_in">rm</span> -rf --one-file-system <span class="string">&quot;<span class="variable">$e</span>&quot;</span></span><br><span class="line"><span class="keyword">done</span></span><br><span class="line"></span><br><span class="line"><span class="comment"># 删完确认子卷完好</span></span><br><span class="line"><span class="keyword">for</span> s <span class="keyword">in</span> @ @home @<span class="built_in">log</span> @cache; <span class="keyword">do</span></span><br><span class="line">  <span class="built_in">sudo</span> btrfs subvolume show <span class="string">&quot;/mnt/<span class="variable">$s</span>&quot;</span> &gt;/dev/null 2&gt;&amp;1 \</span><br><span class="line">    &amp;&amp; <span class="built_in">echo</span> <span class="string">&quot;OK   <span class="variable">$s</span>&quot;</span> || <span class="built_in">echo</span> <span class="string">&quot;丢失 <span class="variable">$s</span> ← 立即停止&quot;</span></span><br><span class="line"><span class="keyword">done</span></span><br></pre></td></tr></table></figure><h3 id="改写-fstab"><a href="#改写-fstab" class="headerlink" title="改写 fstab"></a>改写 fstab</h3><p>顶层已清理，现在 <code>@/etc/fstab</code> 是系统启动时要读的那份。必须把它改成子卷布局，否则开不了机。</p><p>先取新 UUID。<strong>注意</strong>：如果第 1 节做过 <code>btrfs-convert</code>，UUID 已经变了，必须用新的；本来就是 Btrfs 的则不变。</p><figure class="highlight bash"><table><tr><td class="gutter"><pre><span class="line">1</span><br></pre></td><td class="code"><pre><span class="line"><span class="built_in">sudo</span> blkid /dev/nvme0n1p6     <span class="comment"># 记下 UUID</span></span><br></pre></td></tr></table></figure><p>把 <code>@/etc/fstab</code> 里的根行改成这样（把 <code>&lt;UUID&gt;</code> 换成上面拿到的值）：</p><figure class="highlight plaintext"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br></pre></td><td class="code"><pre><span class="line">UUID=&lt;UUID&gt; /            btrfs defaults,subvol=@            0 1</span><br><span class="line">UUID=&lt;UUID&gt; /home        btrfs subvol=@home,noatime         0 0</span><br><span class="line">UUID=&lt;UUID&gt; /var/log     btrfs subvol=@log,noatime          0 0</span><br><span class="line">UUID=&lt;UUID&gt; /var/cache   btrfs subvol=@cache,noatime        0 0</span><br></pre></td></tr></table></figure><p><code>/boot/efi</code> 那一行保持原样即可。</p><p><strong>两个容易漏的点：</strong></p><ol><li><strong>旧的根条目一定要删掉。</strong> 如果原 fstab 里还留着一行指向旧 UUID 的 <code>ext4</code> 根，虽然 systemd 通常能跳过，但那是隐患：</li></ol><figure class="highlight bash"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br></pre></td><td class="code"><pre><span class="line"><span class="comment"># 有效的根条目应该只有一条</span></span><br><span class="line">awk <span class="string">&#x27;$2==&quot;/&quot; &amp;&amp; $1 !~ /^#/&#x27;</span> /mnt/@/etc/fstab</span><br></pre></td></tr></table></figure><ol start="2"><li><strong><code>subvolid=</code> 要一并清理。</strong> 它和 <code>subvol=</code> 并存时优先级更高，会让系统仍挂在顶层卷，子卷布局等于没生效：</li></ol><figure class="highlight bash"><table><tr><td class="gutter"><pre><span class="line">1</span><br></pre></td><td class="code"><pre><span class="line">grep -n <span class="string">&#x27;subvolid=&#x27;</span> /mnt/@/etc/fstab    <span class="comment"># 有的话删掉那个选项</span></span><br></pre></td></tr></table></figure><h3 id="设为默认子卷"><a href="#设为默认子卷" class="headerlink" title="设为默认子卷"></a>设为默认子卷</h3><p>这是引导的保险：即使 GRUB 少传 <code>subvol=</code>、或 fstab 写错，内核也会挂载 <code>@</code> 而不是已被清空的顶层卷。</p><figure class="highlight bash"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br></pre></td><td class="code"><pre><span class="line"><span class="comment"># 注意：btrfs subvolume show 输出行首是 TAB，awk 要用 :[[:space:]]* 切分，</span></span><br><span class="line"><span class="comment"># 否则 $2 会取到 &quot;ID:&quot; 而不是子卷号</span></span><br><span class="line">SID=$(<span class="built_in">sudo</span> btrfs subvolume show /mnt/@ | awk -F<span class="string">&#x27;:[[:space:]]*&#x27;</span> <span class="string">&#x27;/Subvolume ID/&#123;gsub(/[^0-9]/,&quot;&quot;,$2); print $2; exit&#125;&#x27;</span>)</span><br><span class="line"><span class="built_in">sudo</span> btrfs subvolume set-default <span class="string">&quot;<span class="variable">$SID</span>&quot;</span> /mnt</span><br><span class="line"><span class="built_in">sudo</span> btrfs subvolume get-default /mnt      <span class="comment"># 应输出 path @</span></span><br></pre></td></tr></table></figure><p><code>set-default</code> 的第二个参数必须是<strong>挂载点</strong>，传块设备会报 <code>Inappropriate ioctl for device</code>。</p><h3 id="卸载，准备重建引导"><a href="#卸载，准备重建引导" class="headerlink" title="卸载，准备重建引导"></a>卸载，准备重建引导</h3><figure class="highlight bash"><table><tr><td class="gutter"><pre><span class="line">1</span><br></pre></td><td class="code"><pre><span class="line"><span class="built_in">sudo</span> umount /mnt</span><br></pre></td></tr></table></figure><p>下一步要以 <code>subvol=@</code> 重新挂载来 chroot，所以先卸掉顶层挂载。</p><h3 id="重建引导：先以-subvol-挂载"><a href="#重建引导：先以-subvol-挂载" class="headerlink" title="重建引导：先以 subvol&#x3D;@ 挂载"></a>重建引导：先以 subvol&#x3D;@ 挂载</h3><p>这是本次最严重的坑，直接导致开不了机。</p><p>原始做法是：</p><figure class="highlight bash"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br></pre></td><td class="code"><pre><span class="line">mount -o subvolid=5 /dev/nvme0n1p6 /mnt    <span class="comment"># 挂顶层</span></span><br><span class="line"><span class="built_in">chroot</span> /mnt/@                               <span class="comment"># 直接 chroot 进 @ 目录</span></span><br></pre></td></tr></table></figure><p><strong><code>/mnt/@</code> 此时只是一个普通目录，不是挂载点。</strong> 后果是 chroot 里 <code>/</code> 找不到对应的 btrfs 设备：</p><figure class="highlight plaintext"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br></pre></td><td class="code"><pre><span class="line"># update-initramfs 报错</span><br><span class="line">ERROR: not a valid btrfs filesystem: /</span><br><span class="line"></span><br><span class="line"># update-grub 报错</span><br><span class="line">/usr/sbin/grub-probe: error: cannot find a device for / (is /dev mounted?).</span><br></pre></td></tr></table></figure><p>两个关键步骤双双失败，引导配置根本没生成。</p><p><strong>正确做法是让 <code>@</code> 成为真正的挂载点：</strong></p><figure class="highlight bash"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br></pre></td><td class="code"><pre><span class="line"><span class="built_in">sudo</span> <span class="built_in">mkdir</span> -p /newroot</span><br><span class="line"><span class="built_in">sudo</span> mount -o subvol=@ /dev/nvme0n1p6 /newroot</span><br><span class="line"></span><br><span class="line"><span class="comment"># 验证，输出里必须看到 subvol=/@</span></span><br><span class="line">findmnt -no SOURCE,OPTIONS /newroot</span><br></pre></td></tr></table></figure><p>正确挂载后，<code>btrfs filesystem show /</code> 就能正常输出了：</p><figure class="highlight bash"><table><tr><td class="gutter"><pre><span class="line">1</span><br></pre></td><td class="code"><pre><span class="line"><span class="built_in">sudo</span> <span class="built_in">chroot</span> /newroot btrfs filesystem show /</span><br></pre></td></tr></table></figure><h3 id="重建引导"><a href="#重建引导" class="headerlink" title="重建引导"></a>重建引导</h3><p>挂好运行环境：</p><figure class="highlight bash"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br></pre></td><td class="code"><pre><span class="line"><span class="built_in">sudo</span> mount --<span class="built_in">bind</span> /dev     /newroot/dev</span><br><span class="line"><span class="built_in">sudo</span> mount --<span class="built_in">bind</span> /dev/pts /newroot/dev/pts</span><br><span class="line"><span class="built_in">sudo</span> mount -t proc  proc   /newroot/proc</span><br><span class="line"><span class="built_in">sudo</span> mount -t sysfs sysfs  /newroot/sys</span><br><span class="line"><span class="built_in">sudo</span> mount --<span class="built_in">bind</span> /run     /newroot/run</span><br><span class="line"><span class="built_in">sudo</span> mount /dev/disk/by-uuid/E4E0-AA51 /newroot/boot/efi</span><br></pre></td></tr></table></figure><p>设默认子卷。<strong>注意这条命令的第二个参数必须是挂载点，不能是块设备</strong>：</p><figure class="highlight bash"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br></pre></td><td class="code"><pre><span class="line"><span class="built_in">sudo</span> btrfs subvolume set-default 256 /newroot      <span class="comment"># 对</span></span><br><span class="line"><span class="comment"># sudo btrfs subvolume set-default 256 /dev/nvme0n1p6   # 错，报 Inappropriate ioctl for device</span></span><br></pre></td></tr></table></figure><p>重建 initramfs 和 grub：</p><figure class="highlight bash"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br></pre></td><td class="code"><pre><span class="line">CHROOT=<span class="string">&quot;sudo chroot /newroot /usr/bin/env -i PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin HOME=/root TERM=dumb LANG=C.UTF-8&quot;</span></span><br><span class="line"></span><br><span class="line"><span class="variable">$CHROOT</span> update-initramfs -u -k all</span><br><span class="line"><span class="variable">$CHROOT</span> update-grub</span><br><span class="line"><span class="variable">$CHROOT</span> grub-install --target=x86_64-efi --efi-directory=/boot/efi \</span><br><span class="line">        --bootloader-id=ubuntu --no-nvram</span><br></pre></td></tr></table></figure><p><code>grub-install</code> <strong>没有 <code>--reinstall</code> 这个选项</strong>，写了会报 <code>unrecognized option</code>。</p><p>验证 initramfs 里确实带了 btrfs 模块，否则开机会卡在 <code>(initramfs)</code> 提示符：</p><figure class="highlight bash"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br></pre></td><td class="code"><pre><span class="line"><span class="built_in">sudo</span> lsinitramfs /newroot/boot/initrd.img-$(<span class="built_in">uname</span> -r) | grep -c btrfs</span><br><span class="line"><span class="comment"># 输出应该大于 0，我这里是 10</span></span><br></pre></td></tr></table></figure><p>验证 grub 菜单里的路径：</p><figure class="highlight bash"><table><tr><td class="gutter"><pre><span class="line">1</span><br></pre></td><td class="code"><pre><span class="line"><span class="built_in">sudo</span> grep -E <span class="string">&#x27;^\s*linux&#x27;</span> /newroot/boot/grub/grub.cfg | <span class="built_in">head</span> -2</span><br></pre></td></tr></table></figure><p>期望看到：</p><figure class="highlight plaintext"><table><tr><td class="gutter"><pre><span class="line">1</span><br></pre></td><td class="code"><pre><span class="line">linux /@/boot/vmlinuz-7.0.0-44-generic root=UUID=61b931a2-... rootflags=subvol=@ ro ...</span><br></pre></td></tr></table></figure><p>路径带 <code>/@</code> 前缀是必须的。因为 <strong>GRUB 的 btrfs 驱动解路径时总是从顶层子卷开始</strong>，它既不认默认子卷，也不认 <code>subvol=</code> 挂载选项。所以在 grub 眼里，内核文件就是 <code>/@/boot/vmlinuz-xxx</code>。</p><p>最后确认 ESP 引导桩没被 <code>grub-install</code> 覆盖：</p><figure class="highlight bash"><table><tr><td class="gutter"><pre><span class="line">1</span><br></pre></td><td class="code"><pre><span class="line"><span class="built_in">cat</span> /newroot/boot/efi/EFI/ubuntu/grub.cfg</span><br></pre></td></tr></table></figure><p>应该指向新 UUID 和 <code>/@/boot/grub</code>。</p><h3 id="收尾：卸载并重启"><a href="#收尾：卸载并重启" class="headerlink" title="收尾：卸载并重启"></a>收尾：卸载并重启</h3><p>所有配置都改完了，卸载并重启：</p><figure class="highlight bash"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br></pre></td><td class="code"><pre><span class="line"><span class="comment"># 按依赖倒序卸载</span></span><br><span class="line"><span class="built_in">sudo</span> umount -R /newroot</span><br><span class="line"><span class="built_in">sudo</span> reboot</span><br></pre></td></tr></table></figure><p><strong>开机后先验证，再做别的</strong>：</p><figure class="highlight bash"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br></pre></td><td class="code"><pre><span class="line">findmnt -o TARGET,SOURCE,OPTIONS / /home /var/log /var/cache</span><br><span class="line"><span class="built_in">sudo</span> btrfs subvolume get-default /</span><br></pre></td></tr></table></figure><p>四个挂载点各带自己的 <code>subvol=</code>，默认子卷是 <code>@</code>，就说明迁移成功。</p><p>如果进不去系统，看文末「出问题怎么救」。</p><h2 id="最后一个坑：swapfile-会让快照全部失败"><a href="#最后一个坑：swapfile-会让快照全部失败" class="headerlink" title="最后一个坑：swapfile 会让快照全部失败"></a>最后一个坑：swapfile 会让快照全部失败</h2><p>布局搞好、能开机之后，装 Timeshift 建快照，结果——<strong>弹窗说”已创建”，列表里永远是空的</strong>。</p><p>查日志：</p><figure class="highlight bash"><table><tr><td class="gutter"><pre><span class="line">1</span><br></pre></td><td class="code"><pre><span class="line"><span class="built_in">ls</span> -t /var/log/timeshift/*.<span class="built_in">log</span> | <span class="built_in">head</span> -1 | xargs <span class="built_in">tail</span> -40</span><br></pre></td></tr></table></figure><p>真实原因是：</p><figure class="highlight plaintext"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br></pre></td><td class="code"><pre><span class="line">E: ERROR: Could not create subvolume: Text file busy</span><br><span class="line">E: 创建子卷快照失败: @</span><br></pre></td></tr></table></figure><p><code>Text file busy</code>（<code>ETXTBSY</code>）在 Btrfs 快照里只有一种来源。翻内核源码 <code>fs/btrfs/ioctl.c</code>：</p><figure class="highlight c"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br></pre></td><td class="code"><pre><span class="line"><span class="keyword">if</span> (<span class="type">atomic_read</span>(&amp;root-&gt;nr_swapfiles)) &#123;</span><br><span class="line">    btrfs_warn(fs_info, <span class="string">&quot;cannot snapshot subvolume with active swapfile&quot;</span>);</span><br><span class="line">    <span class="keyword">return</span> -ETXTBSY;</span><br><span class="line">&#125;</span><br></pre></td></tr></table></figure><p><strong>子卷上有活动 swapfile 时，内核拒绝给这个子卷做快照。</strong></p><p>Ubuntu 默认的 <code>/swap.img</code> 就在根分区里，也就是在 <code>@</code> 里。所以只要它在用，<code>@</code> 的快照就不可能成功。</p><h3 id="解决：改用-zram"><a href="#解决：改用-zram" class="headerlink" title="解决：改用 zram"></a>解决：改用 zram</h3><figure class="highlight bash"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br></pre></td><td class="code"><pre><span class="line"><span class="built_in">sudo</span> swapoff -a</span><br><span class="line"><span class="built_in">sudo</span> <span class="built_in">rm</span> -f /swap.img</span><br><span class="line"><span class="built_in">sudo</span> apt install -y zram-tools</span><br><span class="line"></span><br><span class="line"><span class="comment"># 删掉 fstab 里的 swapfile 行</span></span><br><span class="line"><span class="built_in">sudo</span> <span class="built_in">cp</span> /etc/fstab /etc/fstab.bak</span><br><span class="line"><span class="built_in">sudo</span> sed -i <span class="string">&#x27;/swap\.img/d; /swapfile/d&#x27;</span> /etc/fstab</span><br><span class="line"></span><br><span class="line">swapon --show</span><br></pre></td></tr></table></figure><p>应该看到 <code>/dev/zram0</code>，不再是文件。zram 是内存压缩，完全在内存里，不占用任何子卷，从根上避免了这个冲突。</p><p>如果你需要休眠（hibernate），那不能只用 zram，得把 swapfile 放到独立子卷里，比如建个 <code>@swap</code>。不过日常桌面用 zram 足够。</p><h2 id="验收"><a href="#验收" class="headerlink" title="验收"></a>验收</h2><p>迁移完成后应该是这样：</p><figure class="highlight bash"><table><tr><td class="gutter"><pre><span class="line">1</span><br></pre></td><td class="code"><pre><span class="line">findmnt -o TARGET,SOURCE,OPTIONS / /home /var/log /var/cache</span><br></pre></td></tr></table></figure><p>四个挂载点各带自己的 <code>subvol=</code>：</p><figure class="highlight plaintext"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br></pre></td><td class="code"><pre><span class="line">/          /dev/nvme0n1p6[/@]        ... subvol=/@</span><br><span class="line">/home      /dev/nvme0n1p6[/@home]    ... subvol=/@home</span><br><span class="line">/var/log   /dev/nvme0n1p6[/@log]     ... subvol=/@log</span><br><span class="line">/var/cache /dev/nvme0n1p6[/@cache]   ... subvol=/@cache</span><br></pre></td></tr></table></figure><p>确认默认子卷是 <code>@</code>：</p><figure class="highlight bash"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br></pre></td><td class="code"><pre><span class="line"><span class="built_in">sudo</span> btrfs subvolume get-default /</span><br><span class="line"><span class="comment"># ID 256 gen ... top level 5 path @</span></span><br></pre></td></tr></table></figure><p>建第一个快照：</p><figure class="highlight bash"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br></pre></td><td class="code"><pre><span class="line"><span class="built_in">sudo</span> apt install -y timeshift</span><br><span class="line"><span class="built_in">sudo</span> timeshift --create --comments <span class="string">&quot;first snapshot&quot;</span> --tags D</span><br><span class="line"><span class="built_in">sudo</span> timeshift --list</span><br></pre></td></tr></table></figure><p>看到 <code>1 snapshots</code> 就通了。</p><h2 id="出问题怎么救"><a href="#出问题怎么救" class="headerlink" title="出问题怎么救"></a>出问题怎么救</h2><h3 id="掉进-grub-命令行"><a href="#掉进-grub-命令行" class="headerlink" title="掉进 grub 命令行"></a>掉进 grub 命令行</h3><figure class="highlight plaintext"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br></pre></td><td class="code"><pre><span class="line">grub&gt; search.fs_uuid &lt;根UUID&gt; root</span><br><span class="line">grub&gt; set prefix=($root)/@/boot/grub</span><br><span class="line">grub&gt; configfile $prefix/grub.cfg</span><br></pre></td></tr></table></figure><h3 id="卡在-initramfs"><a href="#卡在-initramfs" class="headerlink" title="卡在 (initramfs)"></a>卡在 (initramfs)</h3><p>LiveCD 启动后：</p><figure class="highlight bash"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br></pre></td><td class="code"><pre><span class="line"><span class="built_in">sudo</span> mount -o subvol=@ /dev/nvme0n1p6 /mnt</span><br><span class="line"><span class="built_in">sudo</span> mount /dev/disk/by-uuid/E4E0-AA51 /mnt/boot/efi</span><br><span class="line"><span class="built_in">sudo</span> mount --<span class="built_in">bind</span> /dev /mnt/dev</span><br><span class="line"><span class="built_in">sudo</span> mount --<span class="built_in">bind</span> /proc /mnt/proc</span><br><span class="line"><span class="built_in">sudo</span> mount --<span class="built_in">bind</span> /sys /mnt/sys</span><br><span class="line"><span class="built_in">sudo</span> <span class="built_in">chroot</span> /mnt update-initramfs -u -k all</span><br></pre></td></tr></table></figure><h3 id="回滚到-ext4"><a href="#回滚到-ext4" class="headerlink" title="回滚到 ext4"></a>回滚到 ext4</h3><p>只要 <code>ext2_saved</code> 目录还在（即 <code>ext2_saved</code> 子卷没删）：</p><figure class="highlight bash"><table><tr><td class="gutter"><pre><span class="line">1</span><br></pre></td><td class="code"><pre><span class="line"><span class="built_in">sudo</span> btrfs-convert -r /dev/nvme0n1p2</span><br></pre></td></tr></table></figure><p>回滚会把原 ext4 超级块写回，<strong>UUID 也会变回原来的</strong>，所以 fstab 和 ESP stub 都要改回去。</p><h2 id="备忘清单"><a href="#备忘清单" class="headerlink" title="备忘清单"></a>备忘清单</h2><p>上面各步踩过的坑，按严重程度排：</p><ol><li><strong><code>chroot /mnt/@</code> 而 <code>@</code> 不是挂载点</strong> —— 导致 initramfs 和 grub 全部失败，开不了机。必须 <code>mount -o subvol=@</code> 先挂上。</li><li><strong>ESP stub 里的 UUID 没更新</strong> —— GRUB 找不到根，掉进命令行。转换前先备份，转换后重建。</li><li><strong>fstab 里 <code>subvolid=</code> 没清理</strong> —— 它和 <code>subvol=</code> 并存时优先级更高，会让系统仍挂在顶层卷，子卷布局等于没生效。</li><li><strong>swapfile 留在 <code>@</code> 里</strong> —— 快照永远失败，而且报错信息还很误导（<code>Text file busy</code>）。</li><li><strong>设备名不可靠</strong> —— NVMe 编号会随固件启动顺序对调，一律用 UUID。</li><li><strong><code>btrfs subvolume show</code> 输出行首是 TAB</strong> —— 用 awk 解析时别加 <code>^</code> 锚定，否则永远匹配不到。</li><li><strong><code>grub-install</code> 没有 <code>--reinstall</code></strong> —— 写了就报错。</li><li><strong><code>set-default</code> 第二个参数必须是挂载点</strong> —— 传块设备会报 <code>Inappropriate ioctl for device</code>。</li></ol><p>另外还有个小细节：<code>update-grub</code> 可能把 <code>rootflags=subvol=@</code> 写两份（一份来自 <code>/etc/default/grub</code>，一份来自 <code>grub.d/10_linux</code> 的自动探测）。两份值相同，内核接受，不影响开机，但看着别扭，可以清掉 <code>GRUB_CMDLINE_LINUX</code> 里的那份让 <code>update-grub</code> 自动补。</p><h2 id="最后"><a href="#最后" class="headerlink" title="最后"></a>最后</h2><p>迁移过程数据全程是安全的——校验阶段 20 多万个条目全部一致，reflink 保证删除原件不会损坏副本。真正花时间的不是数据搬运（9 秒），而是引导配置的反复调试。</p><p>如果让我重来一次，我会在<strong>进入 chroot 之前</strong>先确认这三件事：<code>@</code> 是挂载点、ESP 已挂载、<code>btrfs filesystem show /</code> 在 chroot 里能正常输出。这三个条件都满足，后面所有命令都会一次成功。</p><p>折腾完之后，你就能拿到 Ubuntu 安装程序本该提供、却没能提供的东西：随时建快照，随时回滚。这也算是给「安装时没选对文件系统」这件事补了一课。</p><h2 id="适用环境"><a href="#适用环境" class="headerlink" title="适用环境"></a>适用环境</h2><p>本文的步骤和命令在下面这套环境里完整走通并成功开机：</p><table><thead><tr><th>项目</th><th>版本</th></tr></thead><tbody><tr><td>系统</td><td>Ubuntu 26.04.1 LTS</td></tr><tr><td>内核</td><td>7.0.0-44-generic</td></tr><tr><td>btrfs-progs</td><td>6.17.1</td></tr><tr><td>固件</td><td>UEFI + GPT</td></tr><tr><td>文件系统规模</td><td>约 20 GB 数据、52 万文件</td></tr></tbody></table><p>几点说明：</p><ul><li><strong>Ubuntu 24.04 &#x2F; 22.04 同样适用</strong>，命令没有版本专有性。但 <code>btrfs filesystem mkswapfile</code> 是 btrfs-progs 6.0.2 才引入的子命令（2022-11），更老的版本需要改用 <code>truncate</code> + <code>chattr +C</code> + <code>mkswap</code> 手工创建 NOCOW swapfile。</li><li><strong>Legacy BIOS 启动</strong>没有 ESP 和 <code>grub-install --target=x86_64-efi</code>，「重建引导」一节需要换成 <code>grub-install --target=i386-pc</code>，且没有 ESP stub 要改。</li><li><strong>独立 <code>/boot</code> 分区</strong>的情况本文没有覆盖。如果你的 <code>/boot</code> 是单独分区，<code>cp</code>&#x2F;<code>snapshot</code> 只会得到一个空目录，需要额外把它挂载进新根再 chroot。</li><li><strong>ext4 的特殊特性</strong>：第 1 节的 <code>btrfs-convert</code> 遇到 <code>bigalloc</code> 会失败（无法转换），转换前可以先确认一下：<code>sudo dumpe2fs -h /dev/sdXN | grep bigalloc</code>。本文的机器没启用该特性。</li></ul></div><div class="article-licensing box"><div class="licensing-title"><p>把已安装的 Ubuntu 迁移到 Btrfs 子卷布局</p><p><a href="https://www.imaegoo.com/2026/ubuntu-btrfs-subvolume-migration/">https://www.imaegoo.com/2026/ubuntu-btrfs-subvolume-migration/</a></p></div><div class="licensing-meta level is-mobile"><div class="level-left"><div class="level-item is-narrow"><div><h6>作者</h6><p>iMaeGoo</p></div></div><div class="level-item is-narrow"><div><h6>发布于</h6><p>2026-11-30</p></div></div><div class="level-item is-narrow"><div><h6>更新于</h6><p>2026-11-30</p></div></div><div class="level-item is-narrow"><div><h6>许可协议</h6><p><a class="icons" rel="noopener" target="_blank" title="Creative Commons" href="https://creativecommons.org/"><i class="icon fab fa-creative-commons"></i></a><a class="" rel="noopener" target="_blank" title="CC BY 4.0" href="https://creativecommons.org/licenses/by/4.0/deed.zh">CC BY 4.0</a></p></div></div></div></div></div><div class="article-tags is-size-7 mb-4"><span class="mr-2">#</span><a class="link-muted mr-2" rel="tag" href="/tags/ubuntu/">ubuntu</a><a class="link-muted mr-2" rel="tag" href="/tags/btrfs/">btrfs</a></div></article></div><div class="card"><div class="card-content"><h3 class="menu-label has-text-centered">喜欢这篇文章？打赏一下作者吧</h3><div class="buttons is-centered"><a class="button donate" data-type="alipay"><span class="icon is-small"><i class="fab fa-alipay"></i></span><span>支付宝</span><span class="qrcode"><img src="/images/alipay.jpg" alt="支付宝"></span></a><a class="button donate" data-type="wechat"><span class="icon is-small"><i class="fab fa-weixin"></i></span><span>微信</span><span class="qrcode"><img src="/images/wechat.png" alt="微信"></span></a></div></div></div><div class="card"><nav class="post-navigation mt-4 level is-mobile card-content"><div class="level-end"><a class="article-nav-next level level-item link-muted" href="/2026/linux-wechat-dock-tray-restore/"><span class="level-item">Linux 版微信关掉窗口后点 Dock 图标没反应？摸清它的托盘激活逻辑，写个包装脚本彻底解决</span><i class="level-item fas fa-chevron-right" aria-hidden="true"></i></a></div></nav></div><div class="card" id="comments"><div class="card-content"><h3 class="title is-5">评论</h3><div class="content twikoo" id="twikoo"></div><script src="https://registry.npmmirror.com/twikoo/2.0.17/files/dist/twikoo.min.js"></script><script>twikoo.init({envId:"https://twikoo.imaegoo.com",lang:"zh-CN",onCommentLoaded:function(){for(var t=document.getElementsByClassName("tk-content"),e=0;e<t.length;e++){var n=t[e],r=n.getElementsByTagName("img");if(0<r.length){for(var i=0;i<r.length;i++){var l=r[i],a=document.createElement("a");a.setAttribute("class","tk-lg-link"),a.setAttribute("href",l.getAttribute("src")),a.setAttribute("data-src",l.getAttribute("src")),a.appendChild(l.cloneNode(!1)),l.parentNode.insertBefore(a,l.nextSibling),l.remove()}"function"==typeof $.fn.lightGallery&&$(n).lightGallery({selector:".tk-lg-link"})}handleThirdPartyLink&&handleThirdPartyLink(n)}}})</script></div></div></div><style>.column.column-left,.column.column-right{display:none}</style><div class="column column-left is-4-tablet is-4-desktop is-3-widescreen order-1 is-sticky"><div class="card widget" data-type="profile"><div class="card-content"><nav class="level"><div class="level-item has-text-centered flex-shrink-1"><div><figure class="image is-128x128 mx-auto mb-2"><img class="avatar is-rounded" src="/images/avatar.jpg" alt="iMaeGoo"></figure><p class="title is-size-4 is-block" style="line-height:inherit">iMaeGoo</p><p class="is-size-6 is-block">虹墨空间站</p><p class="is-size-6 is-flex justify-content-center"><i class="fas fa-map-marker-alt mr-1"></i><span>Zhengzhou, China</span></p></div></div></nav><nav class="level is-mobile"><div class="level-item has-text-centered is-marginless"><div><p class="heading">文章</p><a href="/archives/"><p class="title">263</p></a></div></div><div class="level-item has-text-centered is-marginless"><div><p class="heading">分类</p><a href="/categories/"><p class="title">12</p></a></div></div><div class="level-item has-text-centered is-marginless"><div><p class="heading">标签</p><a href="/tags/"><p class="title">50</p></a></div></div></nav><div class="level"><a class="level-item button is-primary is-rounded" href="https://github.com/imaegoo" target="_blank" rel="me noopener" id="widget-follow">GitHub</a></div><div class="level is-mobile is-multiline"><a class="level-item button is-transparent is-marginless" target="_blank" rel="me noopener" title="哔哩哔哩" href="https://space.bilibili.com/4750943" aria-label="哔哩哔哩"><i class="fas fa-video" aria-hidden="true"></i></a><a class="level-item button is-transparent is-marginless" target="_blank" rel="me noopener" title="QQ" href="https://jq.qq.com/?_wv=1027&amp;k=2l9ZGIoL" aria-label="QQ"><i class="fab fa-qq" aria-hidden="true"></i></a><a class="level-item button is-transparent is-marginless" target="_blank" rel="me noopener" title="Mail" href="mailto:hello@imaegoo.com" aria-label="Mail"><i class="fas fa-envelope" aria-hidden="true"></i></a><a class="level-item button is-transparent is-marginless" target="_blank" rel="me noopener" title="RSS" href="/atom.xml" aria-label="RSS"><i class="fas fa-rss" aria-hidden="true"></i></a></div></div></div><div class="card widget"><div class="card-content"><div class="media" style="overflow:hidden;align-items:center"><div class="media-left"><figure class="image is-96x96"><img src="/images/weixin/qrcode.jpg" alt="微信二维码"></figure></div><div class="media-content"><div id="weixin-search-logo"></div><div class="control has-icons-left" id="weixin-search-text"><input class="input" readonly="readonly" value="虹墨iMaeGoo" onfocus="this.select()"><span class="icon is-small is-left"><i class="fas fa-search"></i></span></div></div></div></div></div><div class="card widget" data-type="archives"><div class="card-content"><div class="menu"><h3 class="menu-label">归档</h3><ul class="menu-list"><li><a class="level is-mobile" href="/archives/2026/"><span class="level-start"><span class="level-item">2026</span></span><span class="level-end"><span class="level-item tag">18</span></span></a></li><li><a class="level is-mobile" href="/archives/2025/"><span class="level-start"><span class="level-item">2025</span></span><span class="level-end"><span class="level-item tag">13</span></span></a></li><li><a class="level is-mobile" href="/archives/2024/"><span class="level-start"><span class="level-item">2024</span></span><span class="level-end"><span class="level-item tag">24</span></span></a></li><li><a class="level is-mobile" href="/archives/2023/"><span class="level-start"><span class="level-item">2023</span></span><span class="level-end"><span class="level-item tag">13</span></span></a></li><li><a class="level is-mobile" href="/archives/2022/"><span class="level-start"><span class="level-item">2022</span></span><span class="level-end"><span class="level-item tag">9</span></span></a></li><li><a class="level is-mobile" href="/archives/2021/"><span class="level-start"><span class="level-item">2021</span></span><span class="level-end"><span class="level-item tag">16</span></span></a></li><li><a class="level is-mobile" href="/archives/2020/"><span class="level-start"><span class="level-item">2020</span></span><span class="level-end"><span class="level-item tag">33</span></span></a></li><li><a class="level is-mobile" href="/archives/2019/"><span class="level-start"><span class="level-item">2019</span></span><span class="level-end"><span class="level-item tag">35</span></span></a></li><li><a class="level is-mobile" href="/archives/2018/"><span class="level-start"><span class="level-item">2018</span></span><span class="level-end"><span class="level-item tag">6</span></span></a></li><li><a class="level is-mobile" href="/archives/2016/"><span class="level-start"><span class="level-item">2016</span></span><span class="level-end"><span class="level-item tag">1</span></span></a></li><li><a class="level is-mobile" href="/archives/2013/"><span class="level-start"><span class="level-item">2013</span></span><span class="level-end"><span class="level-item tag">3</span></span></a></li><li><a class="level is-mobile" href="/archives/2012/"><span class="level-start"><span class="level-item">2012</span></span><span class="level-end"><span class="level-item tag">6</span></span></a></li><li><a class="level is-mobile" href="/archives/2011/"><span class="level-start"><span class="level-item">2011</span></span><span class="level-end"><span class="level-item tag">29</span></span></a></li><li><a class="level is-mobile" href="/archives/2010/"><span class="level-start"><span class="level-item">2010</span></span><span class="level-end"><span class="level-item tag">35</span></span></a></li><li><a class="level is-mobile" href="/archives/2009/"><span class="level-start"><span class="level-item">2009</span></span><span class="level-end"><span class="level-item tag">16</span></span></a></li><li><a class="level is-mobile" href="/archives/2008/"><span class="level-start"><span class="level-item">2008</span></span><span class="level-end"><span class="level-item tag">6</span></span></a></li></ul></div></div></div><div class="column-right-shadow is-hidden-widescreen is-sticky"></div></div><div class="column column-right is-4-tablet is-4-desktop is-3-widescreen is-hidden-touch is-hidden-desktop-only order-3 is-sticky"><div class="card widget" id="toc" data-type="toc"><div class="card-content"><div class="menu"><h3 class="menu-label">目录</h3><ul class="menu-list"><li><a class="level is-mobile" href="#先看你的起点"><span class="level-left"><span class="level-item">1</span><span class="level-item">先看你的起点</span></span></a></li><li><a class="level is-mobile" href="#第-1-节：如果根分区还是-ext4，先转成-Btrfs"><span class="level-left"><span class="level-item">2</span><span class="level-item">第 1 节：如果根分区还是 ext4，先转成 Btrfs</span></span></a><ul class="menu-list"><li><a class="level is-mobile" href="#准备"><span class="level-left"><span class="level-item">2.1</span><span class="level-item">准备</span></span></a></li><li><a class="level is-mobile" href="#转换"><span class="level-left"><span class="level-item">2.2</span><span class="level-item">转换</span></span></a></li><li><a class="level is-mobile" href="#验证"><span class="level-left"><span class="level-item">2.3</span><span class="level-item">验证</span></span></a></li><li><a class="level is-mobile" href="#第-1-节到此结束"><span class="level-left"><span class="level-item">2.4</span><span class="level-item">第 1 节到此结束</span></span></a></li></ul></li><li><a class="level is-mobile" href="#第-2-节：重排为子卷布局"><span class="level-left"><span class="level-item">3</span><span class="level-item">第 2 节：重排为子卷布局</span></span></a><ul class="menu-list"><li><a class="level is-mobile" href="#挂载顶层并确认"><span class="level-left"><span class="level-item">3.1</span><span class="level-item">挂载顶层并确认</span></span></a></li><li><a class="level is-mobile" href="#生成-：直接快照顶层"><span class="level-left"><span class="level-item">3.2</span><span class="level-item">生成 @：直接快照顶层</span></span></a></li><li><a class="level is-mobile" href="#生成其余子卷并迁移内容"><span class="level-left"><span class="level-item">3.3</span><span class="level-item">生成其余子卷并迁移内容</span></span></a></li><li><a class="level is-mobile" href="#校验再删原件"><span class="level-left"><span class="level-item">3.4</span><span class="level-item">校验再删原件</span></span></a></li><li><a class="level is-mobile" href="#改写-fstab"><span class="level-left"><span class="level-item">3.5</span><span class="level-item">改写 fstab</span></span></a></li><li><a class="level is-mobile" href="#设为默认子卷"><span class="level-left"><span class="level-item">3.6</span><span class="level-item">设为默认子卷</span></span></a></li><li><a class="level is-mobile" href="#卸载，准备重建引导"><span class="level-left"><span class="level-item">3.7</span><span class="level-item">卸载，准备重建引导</span></span></a></li><li><a class="level is-mobile" href="#重建引导：先以-subvol-挂载"><span class="level-left"><span class="level-item">3.8</span><span class="level-item">重建引导：先以 subvol=@ 挂载</span></span></a></li><li><a class="level is-mobile" href="#重建引导"><span class="level-left"><span class="level-item">3.9</span><span class="level-item">重建引导</span></span></a></li><li><a class="level is-mobile" href="#收尾：卸载并重启"><span class="level-left"><span class="level-item">3.10</span><span class="level-item">收尾：卸载并重启</span></span></a></li></ul></li><li><a class="level is-mobile" href="#最后一个坑：swapfile-会让快照全部失败"><span class="level-left"><span class="level-item">4</span><span class="level-item">最后一个坑：swapfile 会让快照全部失败</span></span></a><ul class="menu-list"><li><a class="level is-mobile" href="#解决：改用-zram"><span class="level-left"><span class="level-item">4.1</span><span class="level-item">解决：改用 zram</span></span></a></li></ul></li><li><a class="level is-mobile" href="#验收"><span class="level-left"><span class="level-item">5</span><span class="level-item">验收</span></span></a></li><li><a class="level is-mobile" href="#出问题怎么救"><span class="level-left"><span class="level-item">6</span><span class="level-item">出问题怎么救</span></span></a><ul class="menu-list"><li><a class="level is-mobile" href="#掉进-grub-命令行"><span class="level-left"><span class="level-item">6.1</span><span class="level-item">掉进 grub 命令行</span></span></a></li><li><a class="level is-mobile" href="#卡在-initramfs"><span class="level-left"><span class="level-item">6.2</span><span class="level-item">卡在 (initramfs)</span></span></a></li><li><a class="level is-mobile" href="#回滚到-ext4"><span class="level-left"><span class="level-item">6.3</span><span class="level-item">回滚到 ext4</span></span></a></li></ul></li><li><a class="level is-mobile" href="#备忘清单"><span class="level-left"><span class="level-item">7</span><span class="level-item">备忘清单</span></span></a></li><li><a class="level is-mobile" href="#最后"><span class="level-left"><span class="level-item">8</span><span class="level-item">最后</span></span></a></li><li><a class="level is-mobile" href="#适用环境"><span class="level-left"><span class="level-item">9</span><span class="level-item">适用环境</span></span></a></li></ul></div></div><style>#toc .menu-list>li>a.is-active+.menu-list{display:block}#toc .menu-list>li>a+.menu-list{display:none}</style><script src="/js/toc.js" defer="defer"></script></div><div class="card widget" data-type="recent-posts"><div class="card-content"><h3 class="menu-label">最新文章</h3><article class="media"><div class="media-content"><p class="date"><time datetime="2026-11-30T14:00:00.000Z">2026-11-30</time></p><p class="title"><a href="/2026/ubuntu-btrfs-subvolume-migration/">把已安装的 Ubuntu 迁移到 Btrfs 子卷布局</a></p><p class="categories"><a href="/categories/tech/">Tech</a> / <a href="/categories/tech/linux/">Linux</a></p></div></article><article class="media"><div class="media-content"><p class="date"><time datetime="2026-11-27T06:20:00.000Z">2026-11-27</time></p><p class="title"><a href="/2026/linux-wechat-dock-tray-restore/">Linux 版微信关掉窗口后点 Dock 图标没反应？摸清它的托盘激活逻辑，写个包装脚本彻底解决</a></p><p class="categories"><a href="/categories/tech/">Tech</a> / <a href="/categories/tech/linux/">Linux</a></p></div></article><article class="media"><div class="media-content"><p class="date"><time datetime="2026-11-26T10:00:00.000Z">2026-11-26</time></p><p class="title"><a href="/2026/h3c-megabook-ubuntu/">H3C MegaBook 安装 Ubuntu，和原厂 Windows、Android 组成三系统</a></p><p class="categories"><a href="/categories/tech/">Tech</a> / <a href="/categories/tech/linux/">Linux</a></p></div></article><article class="media"><div class="media-content"><p class="date"><time datetime="2026-10-24T10:00:00.000Z">2026-10-24</time></p><p class="title"><a href="/2026/remote-manage-deepseek-harness/">在一个网站下远程管理多台设备上的 DeepSeek Harness</a></p><p class="categories"><a href="/categories/tech/">Tech</a></p></div></article><article class="media"><div class="media-content"><p class="date"><time datetime="2026-10-21T00:30:00.000Z">2026-10-21</time></p><p class="title"><a href="/2026/oppo-watch-x3-mini-watchface-patch/">OPPO Watch X3 Mini 表盘魔改过程记录</a></p><p class="categories"><a href="/categories/tech/">Tech</a> / <a href="/categories/tech/android/">Android</a></p></div></article></div></div><div class="card widget" id="twikoo-new"><div class="card-content"><div class="menu"><h3 class="menu-label">最新评论</h3><script>window.twikooEnvId="https://twikoo.imaegoo.com"</script><div class="twikoo-new-container"></div></div></div></div></div><style>.column.column-left,.column.column-right{display:block}</style></div></div></section><footer class="footer"><div class="container"><div class="level"><div class="level-start"><a class="footer-logo is-block mb-2" href="/"><img class="logo-img" src="/images/logo.png" alt="虹墨空间站" height="28"><img class="logo-img-dark" src="/images/logo-dark.png" alt="虹墨空间站" height="28"></a><p class="is-size-7"><span>&copy; 2026 iMaeGoo</span>  Powered by <a href="https://hexo.io/" target="_blank" rel="noopener">Hexo</a> &amp; <a href="https://github.com/imaegoo/hexo-theme-icarus" target="_blank" rel="noopener">Icarus</a><br><span id="busuanzi_container_site_uv">总访问量&nbsp;<span id="busuanzi_value_site_pv">-</span>&nbsp;次&nbsp;&nbsp;总访客数&nbsp;<span id="busuanzi_value_site_uv">-</span>&nbsp;人</span></p><p class="is-size-7"><a href="https://beian.mps.gov.cn/#/query/webSearch?code=41010502005985" rel="noreferrer" target="_blank">豫公网安备41010502005985</a>&nbsp;&nbsp;<a href="https://beian.miit.gov.cn" target="_blank" rel="noreferrer noopener">豫ICP备18017229号</a></p></div><div class="level-end"><div class="field has-addons"><p class="control"><a class="button is-transparent is-large" target="_blank" rel="noopener" title="Creative Commons" href="https://creativecommons.org/" aria-label="Creative Commons"><i class="fab fa-creative-commons" aria-hidden="true"></i></a></p><p class="control"><a class="button is-transparent is-large" target="_blank" rel="noopener" title="Attribution 4.0 International" href="https://creativecommons.org/licenses/by/4.0/deed.zh" aria-label="Attribution 4.0 International"><i class="fab fa-creative-commons-by" aria-hidden="true"></i></a></p></div></div></div></div></footer><script src="/js/imaegoo/jquery/3.7.1/dist/jquery.min.js"></script><script src="https://registry.npmmirror.com/twikoo/2.0.17/files/dist/twikoo.min.js"></script><script src="/js/imaegoo/clipboard/2.0.11/dist/clipboard.min.js" defer="defer"></script><script>(function installGallery(window) {
+  if (window.HexoGallery) return;
+  const document = window.document;
+  const requests = new Map();
+  const layouts = new Map();
+  const lightboxes = new Map();
+  function destroyLightbox(container) {
+    const state = lightboxes.get(container);
+    if (!state) return;
+    container.removeEventListener('click', state.click);
+    // The SDK removes its container through parentNode, even after a host replaced the body.
+    const dialog = state.instance.$container && state.instance.$container.get();
+    if (dialog && !dialog.parentNode) {
+      dialog.style.display = 'none';
+      document.body.appendChild(dialog);
+    }
+    if (state.instance.lgOpened) {
+      state.instance.settings.startAnimationDuration = 0;
+      state.instance.settings.backdropDuration = 0;
+    }
+    state.instance.destroy();
+    lightboxes.delete(container);
+  }
+  function lightbox(container, enabled) {
+    if (!enabled) {
+      destroyLightbox(container);
+      return;
+    }
+    if (typeof window.lightGallery !== 'function') return;
+    const plugins = (window.HexoGallery.lightGalleryPlugins || []).map(name => window[name]);
+    if (plugins.some(plugin => typeof plugin !== 'function')) return;
+    const items = Array.from(container.querySelectorAll('a.gallery-item[href]'));
+    if (!items.length) {
+      destroyLightbox(container);
+      return;
+    }
+    const elements = items.map(link => {
+      const image = link.querySelector('img');
+      const caption = document.createElement('span');
+      caption.textContent = image ? image.alt : '';
+      return {
+        src: link.href,
+        thumb: image ? image.currentSrc || image.src : link.href,
+        subHtml: caption.innerHTML,
+        alt: caption.innerHTML.replace(/"/g, '&quot;')
+      };
+    });
+    const signature = JSON.stringify(elements);
+    let state = lightboxes.get(container);
+    if (state) {
+      if (!sameItems(state.items, items) || state.signature !== signature) {
+        if (state.instance.lgOpened) {
+          state.instance.updateSlides(elements, Math.min(state.instance.index, elements.length - 1));
+        } else {
+          state.instance.refresh(elements);
+        }
+        state.items = items;
+        state.signature = signature;
+      }
+      return;
+    }
+    const instance = window.lightGallery(container, {
+      dynamic: true,
+      dynamicEl: elements,
+      plugins
+    });
+    state = {
+      instance,
+      items,
+      signature,
+      click: null
+    };
+    state.click = event => {
+      if (event.defaultPrevented || event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+      const link = event.target.closest('a.gallery-item');
+      const index = state.items.indexOf(link);
+      if (index < 0) return;
+      event.preventDefault();
+      instance.openGallery(index, link);
+    };
+    container.addEventListener('click', state.click);
+    lightboxes.set(container, state);
+  }
+  function sameItems(items, current) {
+    return items.length === current.length && Array.from(items).every((item, i) => item === current[i]);
+  }
+  function enhance(container) {
+    container.querySelectorAll('img:not(.not-gallery-item)').forEach(image => {
+      // Third-party SDK icons are controls, not article images. Script-load retries also
+      // scan icons inserted after the article's initial enhancement.
+      if (image.closest('a, .sharethis-inline-share-buttons, .a2a_kit, [data-share-provider]')) return;
+      const link = document.createElement('a');
+      link.className = 'gallery-item';
+      const src = image.getAttribute('src');
+      if (src !== null) link.setAttribute('href', src);
+      image.parentNode.insertBefore(link, image);
+      link.appendChild(image);
+      if (image.alt) {
+        const caption = document.createElement('p');
+        caption.className = 'has-text-centered is-size-6 caption';
+        caption.textContent = image.alt;
+        link.appendChild(caption);
+      }
+    });
+  }
+  function apply(root, options) {
+    const containers = root === document ? root.querySelectorAll('.article') : [root];
+    containers.forEach(enhance);
+    // Do not capture an incomplete article while HTML is still being parsed.
+    if (document.readyState === 'loading') return;
+    containers.forEach(container => lightbox(container, options.lightGallery));
+    if (options.justifiedGallery && typeof window.JustifiedGallery === 'function') {
+      const galleries = Array.from(root.querySelectorAll('.justified-gallery'));
+      if (root !== document && root.matches('.justified-gallery')) galleries.unshift(root);
+      galleries.forEach(gallery => {
+        const paragraphs = new Set(Array.from(gallery.querySelectorAll(':scope > p > .gallery-item'), link => link.parentNode));
+        paragraphs.forEach(paragraph => {
+          paragraph.replaceWith(...paragraph.childNodes);
+        });
+        gallery.querySelectorAll(':scope > .gallery-item > .caption').forEach(caption => {
+          caption.classList.add('jg-caption');
+        });
+        let state = layouts.get(gallery);
+        const items = () => Array.from(gallery.children).filter(item => !item.classList.contains('jg-spinner') && (item.matches(state.instance.settings.selector) || item.matches('div')));
+        if (state) {
+          if (sameItems(state.items, items())) return;
+          // init refreshes entries but starts another width watcher; stop and rewind first.
+          state.instance.widthWatcher.stop();
+          state.instance.stopImgAnalyzerStarter();
+          state.instance.rewind();
+        } else {
+          // The SDK reuses .jg-caption and safely creates captions for pre-existing links.
+          state = {
+            instance: new window.JustifiedGallery(gallery)
+          };
+          layouts.set(gallery, state);
+        }
+        state.instance.init();
+        state.items = items();
+      });
+    }
+  }
+  function prune() {
+    layouts.forEach((state, gallery) => {
+      if (!gallery.isConnected) destroyLayout(gallery);
+    });
+    lightboxes.forEach((state, container) => {
+      if (!container.isConnected) destroyLightbox(container);
+    });
+    requests.forEach((options, root) => {
+      if (root !== document && !root.isConnected) requests.delete(root);
+    });
+  }
+  function destroyLayout(gallery) {
+    const {
+      instance
+    } = layouts.get(gallery);
+    // The SDK's destroy does not stop an active loading spinner.
+    instance.stopLoadingSpinnerAnimation();
+    instance.destroy();
+    layouts.delete(gallery);
+  }
+  function retry() {
+    prune();
+    requests.forEach((options, root) => apply(root, options));
+  }
+  window.HexoGallery = {
+    /**
+     * Enhance images in a content container, optionally initializing the two Gallery SDKs.
+     * Repeated calls reuse existing wrappers, captions and plugin instances. Missing SDKs can be
+     * retried by calling init again; DOM ready, window load and subsequent script loads also retry
+     * connected containers with their latest options. SDK initialization waits for DOM readiness.
+     * Changed item collections refresh their existing SDK instance. Disabling the lightbox destroys
+     * it; the independently managed layout plugin is unchanged.
+     * @param {Document|Element} [root=document] Content container; document targets .article images
+     *     and lightboxes, and all .justified-gallery elements.
+     * @param {Object} [options={}] SDK opt-ins; omitted flags disable plugin initialization.
+     * @param {boolean} [options.lightGallery=false] Initialize lightGallery when available.
+     * @param {boolean} [options.justifiedGallery=false] Initialize justifiedGallery when available.
+     */
+    init: function (root, options) {
+      root = root || document;
+      options = options || {};
+      const enabled = {
+        lightGallery: options.lightGallery === true,
+        justifiedGallery: options.justifiedGallery === true
+      };
+      prune();
+      requests.set(root, enabled);
+      apply(root, enabled);
+    },
+    /** Destroy lightboxes, layouts and pending retries before content is replaced (e.g. PJAX). */
+    destroy: function (root) {
+      root = root || document;
+      lightboxes.forEach((state, container) => {
+        if (root === document || root === container || root.contains(container)) destroyLightbox(container);
+      });
+      layouts.forEach((state, gallery) => {
+        if (root === document || root === gallery || root.contains(gallery)) destroyLayout(gallery);
+      });
+      requests.forEach((options, target) => {
+        if (root === document || root === target || root.contains(target)) requests.delete(target);
+      });
+    }
+  };
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', retry, {
+      once: true
+    });
+  }
+  if (document.readyState !== 'complete') window.addEventListener('load', retry, {
+    once: true
+  });
+  document.addEventListener('hexo:gallery:ready', retry);
+  // Deferred scripts may arrive after init, including on the first enabled page reached by PJAX.
+  // Retry the latest requests, rather than capturing a previous page's enabled configuration.
+  document.addEventListener('load', event => {
+    if (event.target.tagName === 'SCRIPT') retry();
+  }, true);
+})(window);</script><script data-pjax>var IcarusThemeSettings={gallery:!0,article:{highlight:{clipboard:!0,fold:"unfolded",fold_preview:0}},i18n:{copy:"复制",copied:"已复制！"}};"loading"!==document.readyState&&window.HexoGallery.init(document,{lightGallery:IcarusThemeSettings.gallery,justifiedGallery:IcarusThemeSettings.gallery})</script><script data-pjax src="/js/column.js"></script><script src="/js/navbar.js" defer="defer"></script><script src="/js/github-calendar.js" defer="defer"></script><a id="back-to-top" title="回到顶端" href="javascript:;"><i class="fas fa-chevron-up"></i></a><script data-pjax src="/js/back_to_top.js" defer="defer"></script><script src="/js/imaegoo/lightgallery/3.0.0/lightgallery.min.js" defer="defer"></script><script src="/js/imaegoo/lightgallery/3.0.0/plugins/zoom/lg-zoom.min.js" defer="defer"></script><script src="/js/imaegoo/lightgallery/3.0.0/plugins/thumbnail/lg-thumbnail.min.js" defer="defer"></script><script src="/js/imaegoo/lightgallery/3.0.0/plugins/fullscreen/lg-fullscreen.min.js" defer="defer"></script><script>(function installGallery(window) {
+  if (window.HexoGallery) return;
+  const document = window.document;
+  const requests = new Map();
+  const layouts = new Map();
+  const lightboxes = new Map();
+  function destroyLightbox(container) {
+    const state = lightboxes.get(container);
+    if (!state) return;
+    container.removeEventListener('click', state.click);
+    // The SDK removes its container through parentNode, even after a host replaced the body.
+    const dialog = state.instance.$container && state.instance.$container.get();
+    if (dialog && !dialog.parentNode) {
+      dialog.style.display = 'none';
+      document.body.appendChild(dialog);
+    }
+    if (state.instance.lgOpened) {
+      state.instance.settings.startAnimationDuration = 0;
+      state.instance.settings.backdropDuration = 0;
+    }
+    state.instance.destroy();
+    lightboxes.delete(container);
+  }
+  function lightbox(container, enabled) {
+    if (!enabled) {
+      destroyLightbox(container);
+      return;
+    }
+    if (typeof window.lightGallery !== 'function') return;
+    const plugins = (window.HexoGallery.lightGalleryPlugins || []).map(name => window[name]);
+    if (plugins.some(plugin => typeof plugin !== 'function')) return;
+    const items = Array.from(container.querySelectorAll('a.gallery-item[href]'));
+    if (!items.length) {
+      destroyLightbox(container);
+      return;
+    }
+    const elements = items.map(link => {
+      const image = link.querySelector('img');
+      const caption = document.createElement('span');
+      caption.textContent = image ? image.alt : '';
+      return {
+        src: link.href,
+        thumb: image ? image.currentSrc || image.src : link.href,
+        subHtml: caption.innerHTML,
+        alt: caption.innerHTML.replace(/"/g, '&quot;')
+      };
+    });
+    const signature = JSON.stringify(elements);
+    let state = lightboxes.get(container);
+    if (state) {
+      if (!sameItems(state.items, items) || state.signature !== signature) {
+        if (state.instance.lgOpened) {
+          state.instance.updateSlides(elements, Math.min(state.instance.index, elements.length - 1));
+        } else {
+          state.instance.refresh(elements);
+        }
+        state.items = items;
+        state.signature = signature;
+      }
+      return;
+    }
+    const instance = window.lightGallery(container, {
+      dynamic: true,
+      dynamicEl: elements,
+      plugins
+    });
+    state = {
+      instance,
+      items,
+      signature,
+      click: null
+    };
+    state.click = event => {
+      if (event.defaultPrevented || event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+      const link = event.target.closest('a.gallery-item');
+      const index = state.items.indexOf(link);
+      if (index < 0) return;
+      event.preventDefault();
+      instance.openGallery(index, link);
+    };
+    container.addEventListener('click', state.click);
+    lightboxes.set(container, state);
+  }
+  function sameItems(items, current) {
+    return items.length === current.length && Array.from(items).every((item, i) => item === current[i]);
+  }
+  function enhance(container) {
+    container.querySelectorAll('img:not(.not-gallery-item)').forEach(image => {
+      // Third-party SDK icons are controls, not article images. Script-load retries also
+      // scan icons inserted after the article's initial enhancement.
+      if (image.closest('a, .sharethis-inline-share-buttons, .a2a_kit, [data-share-provider]')) return;
+      const link = document.createElement('a');
+      link.className = 'gallery-item';
+      const src = image.getAttribute('src');
+      if (src !== null) link.setAttribute('href', src);
+      image.parentNode.insertBefore(link, image);
+      link.appendChild(image);
+      if (image.alt) {
+        const caption = document.createElement('p');
+        caption.className = 'has-text-centered is-size-6 caption';
+        caption.textContent = image.alt;
+        link.appendChild(caption);
+      }
+    });
+  }
+  function apply(root, options) {
+    const containers = root === document ? root.querySelectorAll('.article') : [root];
+    containers.forEach(enhance);
+    // Do not capture an incomplete article while HTML is still being parsed.
+    if (document.readyState === 'loading') return;
+    containers.forEach(container => lightbox(container, options.lightGallery));
+    if (options.justifiedGallery && typeof window.JustifiedGallery === 'function') {
+      const galleries = Array.from(root.querySelectorAll('.justified-gallery'));
+      if (root !== document && root.matches('.justified-gallery')) galleries.unshift(root);
+      galleries.forEach(gallery => {
+        const paragraphs = new Set(Array.from(gallery.querySelectorAll(':scope > p > .gallery-item'), link => link.parentNode));
+        paragraphs.forEach(paragraph => {
+          paragraph.replaceWith(...paragraph.childNodes);
+        });
+        gallery.querySelectorAll(':scope > .gallery-item > .caption').forEach(caption => {
+          caption.classList.add('jg-caption');
+        });
+        let state = layouts.get(gallery);
+        const items = () => Array.from(gallery.children).filter(item => !item.classList.contains('jg-spinner') && (item.matches(state.instance.settings.selector) || item.matches('div')));
+        if (state) {
+          if (sameItems(state.items, items())) return;
+          // init refreshes entries but starts another width watcher; stop and rewind first.
+          state.instance.widthWatcher.stop();
+          state.instance.stopImgAnalyzerStarter();
+          state.instance.rewind();
+        } else {
+          // The SDK reuses .jg-caption and safely creates captions for pre-existing links.
+          state = {
+            instance: new window.JustifiedGallery(gallery)
+          };
+          layouts.set(gallery, state);
+        }
+        state.instance.init();
+        state.items = items();
+      });
+    }
+  }
+  function prune() {
+    layouts.forEach((state, gallery) => {
+      if (!gallery.isConnected) destroyLayout(gallery);
+    });
+    lightboxes.forEach((state, container) => {
+      if (!container.isConnected) destroyLightbox(container);
+    });
+    requests.forEach((options, root) => {
+      if (root !== document && !root.isConnected) requests.delete(root);
+    });
+  }
+  function destroyLayout(gallery) {
+    const {
+      instance
+    } = layouts.get(gallery);
+    // The SDK's destroy does not stop an active loading spinner.
+    instance.stopLoadingSpinnerAnimation();
+    instance.destroy();
+    layouts.delete(gallery);
+  }
+  function retry() {
+    prune();
+    requests.forEach((options, root) => apply(root, options));
+  }
+  window.HexoGallery = {
+    /**
+     * Enhance images in a content container, optionally initializing the two Gallery SDKs.
+     * Repeated calls reuse existing wrappers, captions and plugin instances. Missing SDKs can be
+     * retried by calling init again; DOM ready, window load and subsequent script loads also retry
+     * connected containers with their latest options. SDK initialization waits for DOM readiness.
+     * Changed item collections refresh their existing SDK instance. Disabling the lightbox destroys
+     * it; the independently managed layout plugin is unchanged.
+     * @param {Document|Element} [root=document] Content container; document targets .article images
+     *     and lightboxes, and all .justified-gallery elements.
+     * @param {Object} [options={}] SDK opt-ins; omitted flags disable plugin initialization.
+     * @param {boolean} [options.lightGallery=false] Initialize lightGallery when available.
+     * @param {boolean} [options.justifiedGallery=false] Initialize justifiedGallery when available.
+     */
+    init: function (root, options) {
+      root = root || document;
+      options = options || {};
+      const enabled = {
+        lightGallery: options.lightGallery === true,
+        justifiedGallery: options.justifiedGallery === true
+      };
+      prune();
+      requests.set(root, enabled);
+      apply(root, enabled);
+    },
+    /** Destroy lightboxes, layouts and pending retries before content is replaced (e.g. PJAX). */
+    destroy: function (root) {
+      root = root || document;
+      lightboxes.forEach((state, container) => {
+        if (root === document || root === container || root.contains(container)) destroyLightbox(container);
+      });
+      layouts.forEach((state, gallery) => {
+        if (root === document || root === gallery || root.contains(gallery)) destroyLayout(gallery);
+      });
+      requests.forEach((options, target) => {
+        if (root === document || root === target || root.contains(target)) requests.delete(target);
+      });
+    }
+  };
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', retry, {
+      once: true
+    });
+  }
+  if (document.readyState !== 'complete') window.addEventListener('load', retry, {
+    once: true
+  });
+  document.addEventListener('hexo:gallery:ready', retry);
+  // Deferred scripts may arrive after init, including on the first enabled page reached by PJAX.
+  // Retry the latest requests, rather than capturing a previous page's enabled configuration.
+  document.addEventListener('load', event => {
+    if (event.target.tagName === 'SCRIPT') retry();
+  }, true);
+})(window);
+window.HexoGallery.lightGalleryPlugins = ["lgZoom","lgThumbnail","lgFullscreen"];
+window.HexoGallery.init(document, {
+        lightGallery: true,
+        justifiedGallery: true
+    });</script><script type="module">import { JustifiedGallery } from "/js/imaegoo/justified-gallery/4.0.2/dist/justified-gallery.js";
+window.JustifiedGallery = JustifiedGallery;
+document.dispatchEvent(new Event('hexo:gallery:ready'));</script><script>!function(){var s=["/js/imaegoo/cookieconsent/3.1.1/build/cookieconsent.min.js"],d={};!function e(t){if(t>=s.length)window.hexoComponentCookieConsentPopup||(window.hexoComponentCookieConsentPopup=!0,window.cookieconsent.initialise({type:"info",theme:"edgeless",static:!1,position:"bottom-right",content:{message:"此网站使用 Cookie，以启用评论系统和分析功能。",dismiss:"知道了",allow:"允许使用Cookie",deny:"拒绝",link:"了解更多",policy:"Cookie政策",href:"/cookies/"},palette:{popup:{background:"#edeff5",text:"#838391"},button:{background:"#4b81e8"}}},function(e){window.hexoComponentCookieConsentPopup=e}));else{for(var o=null,n=0;n<document.scripts.length;n++)if(document.scripts[n].getAttribute("src")===s[t]){o=document.scripts[n];break}if(o&&"false"!==o.getAttribute("data-loaded"))e(t+1);else{if(!o){for(var i in(o=document.createElement("script")).src=s[t],o.async=!0,o.setAttribute("data-loaded","false"),d)o.setAttribute(i,d[i]);o.addEventListener("load",function(){this.setAttribute("data-loaded","true")}),o.addEventListener("error",function(){this.remove()}),document.head.appendChild(o)}o.addEventListener("load",function(){e(t+1)})}}}(0)}()</script><script data-pjax src="/js/main.js" defer="defer"></script><div class="searchbox"><div class="searchbox-container"><div class="searchbox-header"><div class="searchbox-input-container"><input class="searchbox-input" type="text" placeholder="想要查找什么..."></div><div class="searchbox-pinyin"><label class="checkbox"><input id="search-by-pinyin" type="checkbox" checked="checked"><span> 拼音检索</span></label></div><a class="searchbox-close" href="javascript:;">×</a></div><div class="searchbox-body"></div></div></div><script src="/js/imaegoo/pinyin.js" defer="defer"></script><script src="/js/insight.js" defer="defer"></script><script>document.addEventListener("DOMContentLoaded",function(){loadInsight({contentUrl:"/content.json"},{hint:"想要查找什么...",untitled:"(无标题)",posts:"文章",pages:"页面",categories:"分类",tags:"标签"})})</script><script type="text/javascript" src="/js/imaegoo/imaegoo.js"></script><script type="text/javascript" src="/js/imaegoo/universe.js"></script></body></html>
